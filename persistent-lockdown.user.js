@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Persistent Fullscreen & Lockdown (10-Tap Extreme Corner)
+// @name         Persistent Fullscreen & Lockdown (Universal Input)
 // @namespace    http://tampermonkey.net/
-// @version      0.9
-// @description  Automatic fullscreen with a secret 10-tap escape in the 100px bottom-right corner.
+// @version      1.0
+// @description  Automatic fullscreen with a secret 10-click/tap escape.
 // @author       semicowman
 // @match        *://*/*
 // @grant        none
@@ -14,7 +14,7 @@
     const CONFIG = {
         requiredTaps: 10,
         cornerSize: 100,      // Hotzone size in pixels
-        tapTimeout: 2000,     // Resets if more than 2s between taps
+        tapTimeout: 2000,     // Resets if more than 2s between inputs
         lockdownActive: true
     };
 
@@ -33,24 +33,23 @@
                 document.exitFullscreen();
             }
             console.log("Admin Mode: Lockdown Disabled.");
+            alert("Lockdown Disabled");
         }
     };
 
     const Sensors = {
-        isInsideHotzone(touch) {
+        handleInput(e) {
+            // Check for touch coordinates first, fallback to mouse
+            const clientX = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+            const clientY = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
+            
             const limitX = window.innerWidth - CONFIG.cornerSize;
             const limitY = window.innerHeight - CONFIG.cornerSize;
-            return touch.clientX > limitX && touch.clientY > limitY;
-        },
-
-        handleTap(e) {
             const currentTime = new Date().getTime();
-            const touch = e.changedTouches[0];
 
-            // 1. Check if tap is in the corner
-            if (this.isInsideHotzone(touch)) {
+            // 1. Check if input is in the bottom-right corner
+            if (clientX > limitX && clientY > limitY) {
                 
-                // 2. Check if too much time passed since last tap
                 if (currentTime - lastTapTime > CONFIG.tapTimeout) {
                     tapCount = 1; 
                 } else {
@@ -58,31 +57,31 @@
                 }
 
                 lastTapTime = currentTime;
-                console.log(`Tap ${tapCount}/${CONFIG.requiredTaps}`);
+                console.log(`Input registered: ${tapCount}/${CONFIG.requiredTaps}`);
 
-                // 3. Success check
                 if (tapCount >= CONFIG.requiredTaps) {
                     Actions.exitLockdown();
-                    tapCount = 0; // Reset after success
+                    tapCount = 0;
                 }
             } else {
-                // 4. RESET if tap is anywhere else on screen
-                tapCount = 0;
-                console.log("Out of bounds: Counter Reset");
+                // 2. Reset if clicking anywhere else
+                if (tapCount > 0) {
+                    tapCount = 0;
+                    console.log("Out of bounds: Counter Reset");
+                }
             }
         }
     };
 
-    // Lockdown Persistence
+    // Listen for BOTH touch and mouse
+    window.addEventListener('touchend', (e) => Sensors.handleInput(e), { passive: false });
+    window.addEventListener('mouseup', (e) => Sensors.handleInput(e));
+
+    // Fullscreen triggers
     window.addEventListener('click', Actions.enterFullscreen);
     window.addEventListener('keydown', Actions.enterFullscreen);
     document.addEventListener('fullscreenchange', Actions.enterFullscreen);
     document.addEventListener('contextmenu', e => e.preventDefault());
 
-    // Secret Tap Listener (using touchend for clean tap detection)
-    window.addEventListener('touchend', (e) => Sensors.handleTap(e));
-
-    // Initial launch
     Actions.enterFullscreen();
-
 })();
