@@ -1,34 +1,71 @@
 // ==UserScript==
-// @name         Persistent Fullscreen & Lockdown
+// @name         Persistent Fullscreen & Lockdown (No Alerts)
 // @namespace    http://tampermonkey.net/
-// @version      0.4
-// @description  Automatically re-enters fullscreen after refresh/redirect on first click
+// @version      0.6
+// @description  Automatic fullscreen with a secret 10s 4-finger hold escape. No popups.
 // @author       semicowman
 // @match        *://*/*
 // @grant        none
-// @downloadURL  https://gist.github.com/semicowman/bbbd71e36c86af73264708e9f23a7164/raw/persistent-lockdown.user.js
-// @updateURL    https://gist.github.com/semicowman/bbbd71e36c86af73264708e9f23a7164/raw/persistent-lockdown.user.js
 // ==/UserScript==
 
 (function() {
     'use strict';
 
-    document.addEventListener('contextmenu', e => e.preventDefault());
+    const CONFIG = {
+        holdTime: 10000,
+        requiredFingers: 4,
+        lockdownActive: true
+    };
 
-    const forceFullscreen = () => {
-        if (!document.fullscreenElement) {
-            document.documentElement.requestFullscreen().catch(err => {});
+    let holdTimer = null;
+
+    const Actions = {
+        enterFullscreen() {
+            if (CONFIG.lockdownActive && !document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            }
+        },
+        exitLockdown() {
+            CONFIG.lockdownActive = false;
+            if (document.fullscreenElement) {
+                document.exitFullscreen();
+            }
+            // Silent confirmation for the admin
+            console.log("Admin Mode: Lockdown Disabled.");
         }
     };
 
-    window.addEventListener('click', forceFullscreen);
-    window.addEventListener('keydown', forceFullscreen);
+    const Sensors = {
+        isInBufferZone(touches) {
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+            return Array.from(touches).every(t => t.clientX > width/2 && t.clientY > height/2);
+        },
+        startHoldTimer(e) {
+            if (e.touches.length === CONFIG.requiredFingers && this.isInBufferZone(e.touches)) {
+                holdTimer = setTimeout(() => Actions.exitLockdown(), CONFIG.holdTime);
+            }
+        },
+        cancelHoldTimer() {
+            if (holdTimer) {
+                clearTimeout(holdTimer);
+                holdTimer = null;
+            }
+        }
+    };
 
-    document.addEventListener('fullscreenchange', () => {
-        if (!document.fullscreenElement) {
-            forceFullscreen();
+    window.addEventListener('click', Actions.enterFullscreen);
+    window.addEventListener('keydown', Actions.enterFullscreen);
+    document.addEventListener('fullscreenchange', Actions.enterFullscreen);
+    document.addEventListener('contextmenu', e => e.preventDefault());
+
+    window.addEventListener('touchstart', (e) => Sensors.startHoldTimer(e));
+    window.addEventListener('touchend', () => Sensors.cancelHoldTimer());
+    window.addEventListener('touchmove', (e) => {
+        if (e.touches.length !== CONFIG.requiredFingers || !Sensors.isInBufferZone(e.touches)) {
+            Sensors.cancelHoldTimer();
         }
     });
 
-    forceFullscreen();
+    Actions.enterFullscreen();
 })();
