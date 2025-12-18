@@ -1,11 +1,13 @@
 // ==UserScript==
 // @name         Persistent Fullscreen & Lockdown
 // @namespace    http://tampermonkey.net/
-// @version      0.3
+// @version      0.4
 // @description  Automatically re-enters fullscreen after refresh/redirect on first click
-// @author       You
+// @author       semicowman
 // @match        *://*/*
 // @grant        none
+// @downloadURL  https://gist.github.com/semicowman/bbbd71e36c86af73264708e9f23a7164/raw/persistent-lockdown.user.js
+// @updateURL    https://gist.github.com/semicowman/bbbd71e36c86af73264708e9f23a7164/raw/persistent-lockdown.user.js
 // ==/UserScript==
 
 (function() {
