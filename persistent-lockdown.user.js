@@ -1,9 +1,7 @@
 // ==UserScript==
-// @name         Persistent Fullscreen & Lockdown (10-Tap Extreme Corner)
+// @name         Persistent Fullscreen & Lockdown (Simplified)
 // @namespace    http://tampermonkey.net/
-// @version      0.9
-// @description  Automatic fullscreen with a secret 10-tap escape in the 100px bottom-right corner.
-// @author       semicowman
+// @version      1.2
 // @match        *://*/*
 // @grant        none
 // ==/UserScript==
@@ -11,79 +9,51 @@
 (function() {
     'use strict';
 
-    const CONFIG = {
-        requiredTaps: 10,
-        cornerSize: 100,      // Hotzone size in pixels
-        tapTimeout: 2000,     // Resets if more than 2s between taps
-        lockdownActive: true
-    };
-
-    let tapCount = 0;
-    let lastTapTime = 0;
+    const CFG = { taps: 10, size: 100, time: 2000, active: true };
+    let counts = { left: 0, right: 0 }, lastTime = 0;
 
     const Actions = {
-        enterFullscreen() {
-            if (CONFIG.lockdownActive && !document.fullscreenElement) {
-                document.documentElement.requestFullscreen().catch(() => {});
-            }
-        },
-        exitLockdown() {
-            CONFIG.lockdownActive = false;
-            if (document.fullscreenElement) {
+        manage(active) {
+            CFG.active = active;
+            if (active) {
+                if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+            } else if (document.fullscreenElement) {
                 document.exitFullscreen();
             }
-            console.log("Admin Mode: Lockdown Disabled.");
+            console.log("Lockdown:", CFG.active ? "ENABLED" : "DISABLED");
         }
     };
 
-    const Sensors = {
-        isInsideHotzone(touch) {
-            const limitX = window.innerWidth - CONFIG.cornerSize;
-            const limitY = window.innerHeight - CONFIG.cornerSize;
-            return touch.clientX > limitX && touch.clientY > limitY;
-        },
+    const handle = (e) => {
+        const point = e.changedTouches ? e.changedTouches[0] : e;
+        const now = Date.now();
+        const isBottom = point.clientY > window.innerHeight - CFG.size;
+        const isRight = point.clientX > window.innerWidth - CFG.size;
+        const isLeft = point.clientX < CFG.size;
 
-        handleTap(e) {
-            const currentTime = new Date().getTime();
-            const touch = e.changedTouches[0];
-            console.log("tap");
+        if (now - lastTime > CFG.time) counts = { left: 0, right: 0 };
+        lastTime = now;
 
-            // 1. Check if tap is in the corner
-            if (this.isInsideHotzone(touch)) {
-                
-                // 2. Check if too much time passed since last tap
-                if (currentTime - lastTapTime > CONFIG.tapTimeout) {
-                    tapCount = 1; 
-                } else {
-                    tapCount++;
-                }
-
-                lastTapTime = currentTime;
-                console.log(`Tap ${tapCount}/${CONFIG.requiredTaps}`);
-
-                // 3. Success check
-                if (tapCount >= CONFIG.requiredTaps) {
-                    Actions.exitLockdown();
-                    tapCount = 0; // Reset after success
-                }
-            } else {
-                // 4. RESET if tap is anywhere else on screen
-                tapCount = 0;
-                console.log("Out of bounds: Counter Reset");
+        if (isBottom && (isLeft || isRight)) {
+            const side = isLeft ? 'left' : 'right';
+            counts[side]++;
+            counts[isLeft ? 'right' : 'left'] = 0; // Reset other side
+            
+            console.log(`${side} count: ${counts[side]}`);
+            if (counts[side] >= CFG.taps) {
+                Actions.manage(isLeft); // True if Left (lock), False if Right (unlock)
+                counts = { left: 0, right: 0 };
             }
+        } else {
+            counts = { left: 0, right: 0 };
         }
     };
 
-    // Lockdown Persistence
-    window.addEventListener('click', Actions.enterFullscreen);
-    window.addEventListener('keydown', Actions.enterFullscreen);
-    document.addEventListener('fullscreenchange', Actions.enterFullscreen);
+    ['touchend', 'mouseup'].forEach(ev => window.addEventListener(ev, handle));
+    ['click', 'keydown', 'fullscreenchange'].forEach(ev => 
+        window.addEventListener(ev, () => Actions.manage(CFG.active))
+    );
     document.addEventListener('contextmenu', e => e.preventDefault());
 
-    // Secret Tap Listener (using touchend for clean tap detection)
-    window.addEventListener('touchend', (e) => Sensors.handleTap(e));
-
-    // Initial launch
-    Actions.enterFullscreen();
-
+    Actions.manage(true);
 })();
