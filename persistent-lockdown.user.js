@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Persistent Fullscreen & Lockdown (No Alerts)
+// @name         Persistent Fullscreen & Lockdown (10-Tap Extreme Corner)
 // @namespace    http://tampermonkey.net/
-// @version      0.6
-// @description  Automatic fullscreen with a secret 10s 4-finger hold escape. No popups.
+// @version      0.9
+// @description  Automatic fullscreen with a secret 10-tap escape in the 100px bottom-right corner.
 // @author       semicowman
 // @match        *://*/*
 // @grant        none
@@ -12,12 +12,14 @@
     'use strict';
 
     const CONFIG = {
-        holdTime: 10000,
-        requiredFingers: 4,
+        requiredTaps: 10,
+        cornerSize: 100,      // Hotzone size in pixels
+        tapTimeout: 2000,     // Resets if more than 2s between taps
         lockdownActive: true
     };
 
-    let holdTimer = null;
+    let tapCount = 0;
+    let lastTapTime = 0;
 
     const Actions = {
         enterFullscreen() {
@@ -30,42 +32,57 @@
             if (document.fullscreenElement) {
                 document.exitFullscreen();
             }
-            // Silent confirmation for the admin
             console.log("Admin Mode: Lockdown Disabled.");
         }
     };
 
     const Sensors = {
-        isInBufferZone(touches) {
-            const width = window.innerWidth;
-            const height = window.innerHeight;
-            return Array.from(touches).every(t => t.clientX > width/2 && t.clientY > height/2);
+        isInsideHotzone(touch) {
+            const limitX = window.innerWidth - CONFIG.cornerSize;
+            const limitY = window.innerHeight - CONFIG.cornerSize;
+            return touch.clientX > limitX && touch.clientY > limitY;
         },
-        startHoldTimer(e) {
-            if (e.touches.length === CONFIG.requiredFingers && this.isInBufferZone(e.touches)) {
-                holdTimer = setTimeout(() => Actions.exitLockdown(), CONFIG.holdTime);
-            }
-        },
-        cancelHoldTimer() {
-            if (holdTimer) {
-                clearTimeout(holdTimer);
-                holdTimer = null;
+
+        handleTap(e) {
+            const currentTime = new Date().getTime();
+            const touch = e.changedTouches[0];
+
+            // 1. Check if tap is in the corner
+            if (this.isInsideHotzone(touch)) {
+                
+                // 2. Check if too much time passed since last tap
+                if (currentTime - lastTapTime > CONFIG.tapTimeout) {
+                    tapCount = 1; 
+                } else {
+                    tapCount++;
+                }
+
+                lastTapTime = currentTime;
+                console.log(`Tap ${tapCount}/${CONFIG.requiredTaps}`);
+
+                // 3. Success check
+                if (tapCount >= CONFIG.requiredTaps) {
+                    Actions.exitLockdown();
+                    tapCount = 0; // Reset after success
+                }
+            } else {
+                // 4. RESET if tap is anywhere else on screen
+                tapCount = 0;
+                console.log("Out of bounds: Counter Reset");
             }
         }
     };
 
+    // Lockdown Persistence
     window.addEventListener('click', Actions.enterFullscreen);
     window.addEventListener('keydown', Actions.enterFullscreen);
     document.addEventListener('fullscreenchange', Actions.enterFullscreen);
     document.addEventListener('contextmenu', e => e.preventDefault());
 
-    window.addEventListener('touchstart', (e) => Sensors.startHoldTimer(e));
-    window.addEventListener('touchend', () => Sensors.cancelHoldTimer());
-    window.addEventListener('touchmove', (e) => {
-        if (e.touches.length !== CONFIG.requiredFingers || !Sensors.isInBufferZone(e.touches)) {
-            Sensors.cancelHoldTimer();
-        }
-    });
+    // Secret Tap Listener (using touchend for clean tap detection)
+    window.addEventListener('touchend', (e) => Sensors.handleTap(e));
 
+    // Initial launch
     Actions.enterFullscreen();
+
 })();
