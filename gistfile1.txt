@@ -1,0 +1,32 @@
+// ==UserScript==
+// @name         Persistent Fullscreen & Lockdown
+// @namespace    http://tampermonkey.net/
+// @version      0.3
+// @description  Automatically re-enters fullscreen after refresh/redirect on first click
+// @author       You
+// @match        *://*/*
+// @grant        none
+// ==/UserScript==
+
+(function() {
+    'use strict';
+
+    document.addEventListener('contextmenu', e => e.preventDefault());
+
+    const forceFullscreen = () => {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(err => {});
+        }
+    };
+
+    window.addEventListener('click', forceFullscreen);
+    window.addEventListener('keydown', forceFullscreen);
+
+    document.addEventListener('fullscreenchange', () => {
+        if (!document.fullscreenElement) {
+            forceFullscreen();
+        }
+    });
+
+    forceFullscreen();
+})();
