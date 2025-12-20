@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         saladstop-kiosk-utils
-// @namespace    http://tampermonkey.net/
+// @namespace    saladstop-kiosk-utils
 // @version      3.0
 // @description  Modular script for UI restrictions and On-Screen Keyboard
 // @match        *://*/*
