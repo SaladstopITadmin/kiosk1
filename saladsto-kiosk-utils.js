@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Persistent UI Utilities
+// @name         saladsto-kiosk-utils
 // @namespace    http://tampermonkey.net/
 // @version      3.0
 // @description  Modular script for UI restrictions and On-Screen Keyboard
