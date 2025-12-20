@@ -1,8 +1,7 @@
 // ==UserScript==
 // @name         saladstop-kiosk-utils
-// @namespace    saladstop-kiosk-utils
-// @version      4.6
-// @description  Production build: Cleaned structure, all features preserved.
+// @version      6.0
+// @description  Kiosk utilities with 3 switchable layout styles (compact, balanced, modern).
 // @match        *://*/*
 // @grant        none
 // ==/UserScript==
@@ -18,12 +17,48 @@
         },
 
         onScreenKeyboard: {
+            currentStyle: 'modern',
+
+            STYLE_CONFIGS: {
+                compact: {
+                    containerGap: '4px',
+                    keyGap: '4px',
+                    padding: '8px 10px',
+                    radius: '4px',
+                    keyHeight: '52px',
+                    fontSize: '20px'
+                },
+                balanced: {
+                    containerGap: '12px',
+                    keyGap: '10px',
+                    padding: '15px 20px',
+                    radius: '10px',
+                    keyHeight: '58px',
+                    fontSize: '22px'
+                },
+                modern: {
+                    containerGap: '18px',
+                    keyGap: '18px',
+                    padding: '25px 35px',
+                    radius: '20px',
+                    keyHeight: '65px',
+                    fontSize: '24px'
+                }
+            },
+
             state: {
                 lastActiveInput: null,
                 isSymbols: false,
-                capsState: 1,
+                capsState: 1, // 0: lower, 1: shift, 2: caps lock
                 keyButtonMap: [],
-                capsTimer: null
+                capsTimer: null,
+                backspaceInterval: null,
+                backspaceTimeout: null
+            },
+
+            NUM_SYMBOLS: {
+                "1":"!", "2":"@", "3":"#", "4":"$", "5":"%",
+                "6":"^", "7":"&", "8":"*", "9":"(", "0":")"
             },
 
             LAYOUTS: {
@@ -49,38 +84,85 @@
             },
 
             injectStyles() {
+                const conf = this.STYLE_CONFIGS[this.currentStyle] || this.STYLE_CONFIGS.balanced;
                 const style = document.createElement('style');
                 style.textContent = `
+                    :root {
+                        --osk-gap: ${conf.containerGap};
+                        --osk-key-gap: ${conf.keyGap};
+                        --osk-pad: ${conf.padding};
+                        --osk-radius: ${conf.radius};
+                        --osk-height: ${conf.keyHeight};
+                        --osk-font: ${conf.fontSize};
+                    }
+
                     #osk-main-container {
-                        position: fixed; bottom: 0; left: 0; width: 100%;
+                        position: fixed;
+                        bottom: 0;
+                        left: 0;
+                        width: 100%;
+                        padding: var(--osk-pad);
+                        padding-bottom: calc(15px + env(safe-area-inset-bottom, 0px));
                         transform: translateY(100%);
                         background: #121212;
-                        padding: 15px 12px calc(20px + env(safe-area-inset-bottom, 0px)) 12px;
-                        box-sizing: border-box; z-index: 2147483647;
-                        display: flex; flex-direction: column; gap: 12px;
+                        box-sizing: border-box;
+                        z-index: 2147483647;
+                        display: flex;
+                        flex-direction: column;
+                        gap: var(--osk-gap);
                         box-shadow: 0 -10px 50px rgba(0,0,0,0.8);
                         font-family: 'Roboto', sans-serif;
                         transition: transform 0.25s cubic-bezier(0, 0, 0.2, 1);
-                        visibility: hidden; touch-action: none;
+                        visibility: hidden;
+                        touch-action: none;
                     }
+
                     #osk-main-container.show { transform: translateY(0); visibility: visible; }
-                    .osk-row { display: flex; gap: 10px; width: 100%; justify-content: center; height: 58px; }
+
+                    .osk-row {
+                        display: flex;
+                        gap: var(--osk-key-gap);
+                        width: 100%;
+                        justify-content: center;
+                        height: var(--osk-height);
+                    }
+
                     .osk-key {
-                        background: #333639; color: #fff; border: 1px solid #444; border-radius: 10px;
-                        flex: 1; cursor: pointer; font-size: 22px; font-weight: 500;
+                        background: #333639; color: #fff; border: 1px solid #444;
+                        border-radius: var(--osk-radius);
+                        flex: 1; cursor: pointer; font-size: var(--osk-font); font-weight: 500;
                         display: flex; align-items: center; justify-content: center; position: relative;
                         user-select: none; -webkit-tap-highlight-color: transparent;
                         box-shadow: 0 3px 0 rgba(0,0,0,0.4);
+                        transition: background 0.1s;
                     }
-                    .osk-key:active { background: #4a4d51 !important; transform: translateY(3px); box-shadow: none; }
-                    .osk-spacer { flex: 0.6; pointer-events: none; }
-                    .osk-key.shift-active { background: #00E5FF !important; color: #000 !important; border-color: #00E5FF; }
+
+                    .osk-key:active {
+                        background: #4a4d51 !important;
+                        transform: translateY(2px);
+                        box-shadow: 0 1px 0 rgba(0,0,0,0.4);
+                    }
+
+                    .osk-key .sub-char {
+                        position: absolute; top: 5px; right: 8px;
+                        font-size: 11px; color: rgba(255,255,255,0.3);
+                        font-weight: normal;
+                    }
+
                     .caps-indicator {
                         position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-                        width: 7px; height: 7px; border-radius: 50%;
-                        background: #444; transition: all 0.2s ease;
+                        width: 8px; height: 8px; border-radius: 50%;
+                        background: #FFFFFF;
+                        border: 1px solid rgba(0, 0, 0, 0.2);
+                        transition: background 0.2s ease;
                     }
-                    .caps-locked .caps-indicator { background: #00E5FF; box-shadow: 0 0 10px #00E5FF; }
+                    .caps-locked .caps-indicator {
+                        background: #00E5FF;
+                        box-shadow: 0 0 5px rgba(0, 229, 255, 0.5);
+                    }
+
+                    .osk-spacer { flex: 0.6; pointer-events: none; }
+                    .osk-key.shift-active { background: #00E5FF !important; color: #000 !important; border-color: #00E5FF; }
                     .osk-key.wide { flex: 1.5; background: #45494e; font-size: 16px; }
                     .osk-key.space { flex: 6; background: #45494e; }
                     .osk-key.enter { background: #00E5FF; color: #000; flex: 2.5; font-weight: bold; border-color: #00E5FF; }
@@ -120,7 +202,7 @@
                         target.setSelectionRange(s, s);
                     }
                 } else if (type === 'enter') {
-                    const ev = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true };
+                    const ev = { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true };
                     target.dispatchEvent(new KeyboardEvent('keydown', ev));
                     target.dispatchEvent(new KeyboardEvent('keyup', ev));
                     if (target.form) target.form.requestSubmit();
@@ -128,17 +210,18 @@
             },
 
             updateKeyLabels() {
+                const isShifted = this.state.capsState > 0;
                 const currentSet = this.state.isSymbols ? this.LAYOUTS.symbols : this.LAYOUTS.letters;
+
                 const capsBtn = document.getElementById('osk-caps-toggle');
                 const modeBtn = document.getElementById('osk-mode-toggle');
-
                 if (modeBtn) modeBtn.textContent = this.state.isSymbols ? 'ABC' : '?123';
 
                 if (capsBtn) {
                     capsBtn.classList.remove('shift-active', 'caps-locked');
                     if (this.state.capsState === 1) capsBtn.classList.add('shift-active');
                     else if (this.state.capsState === 2) capsBtn.classList.add('caps-locked');
-                    capsBtn.style.opacity = this.state.isSymbols ? '0' : '1';
+                    capsBtn.style.visibility = this.state.isSymbols ? 'hidden' : 'visible';
                 }
 
                 for (let r = 0; r < 4; r++) {
@@ -146,26 +229,55 @@
                     for (let c = 0; c < rowChars.length; c++) {
                         let char = rowChars[c];
                         const btn = this.state.keyButtonMap[r][c];
-                        if (!this.state.isSymbols) {
-                            char = (this.state.capsState > 0) ? char.toUpperCase() : char.toLowerCase();
+
+                        if (r === 0 && !this.state.isSymbols && this.NUM_SYMBOLS[char]) {
+                            const sym = this.NUM_SYMBOLS[char];
+                            const main = isShifted ? sym : char;
+                            const sub = isShifted ? char : sym;
+                            btn.innerHTML = `${main}<span class="sub-char">${sub}</span>`;
+                        } else {
+                            btn.innerHTML = "";
+                            if (!this.state.isSymbols) {
+                                char = isShifted ? char.toUpperCase() : char.toLowerCase();
+                            }
+                            btn.textContent = char;
                         }
-                        btn.textContent = char;
                     }
                 }
+            },
+
+            startSmartBackspace() {
+                this.handleAction('backspace');
+                let currentDelay = 500;
+                const repeat = () => {
+                    this.handleAction('backspace');
+                    currentDelay = Math.max(40, currentDelay * 0.75);
+                    this.state.backspaceInterval = setTimeout(repeat, currentDelay);
+                };
+                this.state.backspaceTimeout = setTimeout(repeat, currentDelay);
+            },
+
+            stopSmartBackspace() {
+                clearTimeout(this.state.backspaceTimeout);
+                clearTimeout(this.state.backspaceInterval);
             },
 
             buildDOM() {
                 this.container = document.createElement('div');
                 this.container.id = 'osk-main-container';
+                this.container.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
+
                 const layouts = this.state.isSymbols ? this.LAYOUTS.symbols : this.LAYOUTS.letters;
 
                 layouts.forEach((rowChars, r) => {
                     const rowDiv = document.createElement('div');
                     rowDiv.className = 'osk-row';
                     this.state.keyButtonMap[r] = [];
+
                     if (r === 2) {
                         const s1 = document.createElement('div'); s1.className = 'osk-spacer'; rowDiv.appendChild(s1);
                     }
+
                     if (r === 3) {
                         const caps = document.createElement('button');
                         caps.className = 'osk-key wide';
@@ -173,8 +285,13 @@
                         caps.innerHTML = '↑<div class="caps-indicator"></div>';
                         caps.onmousedown = (e) => {
                             e.preventDefault();
+                            if (this.state.capsState === 2) {
+                                this.state.capsState = 0;
+                                this.updateKeyLabels();
+                                return;
+                            }
                             this.state.capsTimer = setTimeout(() => {
-                                this.state.capsState = (this.state.capsState === 2) ? 0 : 2;
+                                this.state.capsState = 2;
                                 this.updateKeyLabels();
                                 this.state.capsTimer = null;
                             }, 500);
@@ -189,16 +306,26 @@
                         };
                         rowDiv.appendChild(caps);
                     }
+
                     rowChars.forEach((char, c) => {
-                        const btn = this.createKey(char, (e) => this.handleAction('insert', e.target.textContent));
+                        const btn = this.createKey(char, (e) => {
+                            const val = e.target.childNodes[0].textContent || e.target.textContent;
+                            this.handleAction('insert', val);
+                        });
                         this.state.keyButtonMap[r][c] = btn;
                         rowDiv.appendChild(btn);
                     });
+
                     if (r === 2) {
                         const s2 = document.createElement('div'); s2.className = 'osk-spacer'; rowDiv.appendChild(s2);
                     }
+
                     if (r === 3) {
-                        rowDiv.appendChild(this.createKey('⌫', () => this.handleAction('backspace'), 'wide'));
+                        const bs = this.createKey('⌫', null, 'wide');
+                        bs.onmousedown = (e) => { e.preventDefault(); this.startSmartBackspace(); };
+                        bs.onmouseup = (e) => { e.preventDefault(); this.stopSmartBackspace(); };
+                        bs.onmouseleave = (e) => { e.preventDefault(); this.stopSmartBackspace(); };
+                        rowDiv.appendChild(bs);
                     }
                     this.container.appendChild(rowDiv);
                 });
@@ -210,6 +337,7 @@
                     this.updateKeyLabels();
                 }, 'wide');
                 sym.id = 'osk-mode-toggle';
+
                 bot.appendChild(sym);
                 bot.appendChild(this.createKey(',', () => this.handleAction('insert', ','), 'punctuation'));
                 bot.appendChild(this.createKey(' ', () => this.handleAction('insert', ' '), 'space'));
@@ -224,7 +352,7 @@
                 const b = document.createElement('button');
                 b.className = `osk-key ${cls}`;
                 b.textContent = text;
-                b.onmousedown = (e) => { e.preventDefault(); cb(e); };
+                if (cb) b.onmousedown = (e) => { e.preventDefault(); cb(e); };
                 return b;
             },
 
@@ -239,6 +367,7 @@
                 document.addEventListener('mousedown', (e) => {
                     if (!this.container.contains(e.target) && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
                         this.container.classList.remove('show');
+                        this.state.lastActiveInput = null;
                     }
                 });
             }
