@@ -91,7 +91,7 @@
                     this.state.keyButtonMap[r] = [];
 
                     if (r === 3) {
-                        const toggleBtn = this.createKey('?123', () => { 
+                        const toggleBtn = this.createKey('123', () => { 
                             this.state.isSymbols = !this.state.isSymbols; 
                             this.updateKeyLabels(); 
                         }, 'wide');
