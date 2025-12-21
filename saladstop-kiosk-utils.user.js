@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         saladstop-kiosk-utils
-// @version      6.0
-// @description  Kiosk utilities with 3 switchable layout styles (compact, balanced, modern).
+// @name         kiosk-utils
+// @version      7.0
+// @description  Kiosk utilities with switchable layouts, auto-fullscreen on tap, and no right-click.
 // @match        *://*/*
 // @grant        none
 // ==/UserScript==
@@ -10,9 +10,28 @@
     'use strict';
 
     const Modules = {
+        forceFullscreen: {
+            init() {
+                const triggerFullscreen = () => {
+                    if (!document.fullscreenElement) {
+                        document.documentElement.requestFullscreen()
+                            .catch(err => {
+                                console.warn(`Fullscreen failed: ${err.message}`);
+                            });
+                    }
+                };
+                
+                document.addEventListener('click', triggerFullscreen);
+                document.addEventListener('touchstart', triggerFullscreen);
+            }
+        },
+
         disableRightClick: {
             init() {
-                document.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); }, true);
+                document.addEventListener('contextmenu', e => { 
+                    e.preventDefault(); 
+                    e.stopPropagation(); 
+                }, true);
             }
         },
 
@@ -20,46 +39,22 @@
             currentStyle: 'modern',
 
             STYLE_CONFIGS: {
-                compact: {
-                    containerGap: '4px',
-                    keyGap: '4px',
-                    padding: '8px 10px',
-                    radius: '4px',
-                    keyHeight: '52px',
-                    fontSize: '20px'
-                },
-                balanced: {
-                    containerGap: '12px',
-                    keyGap: '10px',
-                    padding: '15px 20px',
-                    radius: '10px',
-                    keyHeight: '58px',
-                    fontSize: '22px'
-                },
-                modern: {
-                    containerGap: '18px',
-                    keyGap: '18px',
-                    padding: '25px 35px',
-                    radius: '20px',
-                    keyHeight: '65px',
-                    fontSize: '24px'
-                }
+                compact: { containerGap: '4px', keyGap: '4px', padding: '8px 10px', radius: '4px', keyHeight: '52px', fontSize: '20px' },
+                balanced: { containerGap: '12px', keyGap: '10px', padding: '15px 20px', radius: '10px', keyHeight: '58px', fontSize: '22px' },
+                modern: { containerGap: '18px', keyGap: '18px', padding: '25px 35px', radius: '20px', keyHeight: '65px', fontSize: '24px' }
             },
 
             state: {
                 lastActiveInput: null,
                 isSymbols: false,
-                capsState: 1, // 0: lower, 1: shift, 2: caps lock
+                capsState: 1, 
                 keyButtonMap: [],
                 capsTimer: null,
                 backspaceInterval: null,
                 backspaceTimeout: null
             },
 
-            NUM_SYMBOLS: {
-                "1":"!", "2":"@", "3":"#", "4":"$", "5":"%",
-                "6":"^", "7":"&", "8":"*", "9":"(", "0":")"
-            },
+            NUM_SYMBOLS: { "1":"!", "2":"@", "3":"#", "4":"$", "5":"%", "6":"^", "7":"&", "8":"*", "9":"(", "0":")" },
 
             LAYOUTS: {
                 letters: [
@@ -95,7 +90,6 @@
                         --osk-height: ${conf.keyHeight};
                         --osk-font: ${conf.fontSize};
                     }
-
                     #osk-main-container {
                         position: fixed;
                         bottom: 0;
@@ -116,17 +110,8 @@
                         visibility: hidden;
                         touch-action: none;
                     }
-
                     #osk-main-container.show { transform: translateY(0); visibility: visible; }
-
-                    .osk-row {
-                        display: flex;
-                        gap: var(--osk-key-gap);
-                        width: 100%;
-                        justify-content: center;
-                        height: var(--osk-height);
-                    }
-
+                    .osk-row { display: flex; gap: var(--osk-key-gap); width: 100%; justify-content: center; height: var(--osk-height); }
                     .osk-key {
                         background: #333639; color: #fff; border: 1px solid #444;
                         border-radius: var(--osk-radius);
@@ -136,31 +121,10 @@
                         box-shadow: 0 3px 0 rgba(0,0,0,0.4);
                         transition: background 0.1s;
                     }
-
-                    .osk-key:active {
-                        background: #4a4d51 !important;
-                        transform: translateY(2px);
-                        box-shadow: 0 1px 0 rgba(0,0,0,0.4);
-                    }
-
-                    .osk-key .sub-char {
-                        position: absolute; top: 5px; right: 8px;
-                        font-size: 11px; color: rgba(255,255,255,0.3);
-                        font-weight: normal;
-                    }
-
-                    .caps-indicator {
-                        position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-                        width: 8px; height: 8px; border-radius: 50%;
-                        background: #FFFFFF;
-                        border: 1px solid rgba(0, 0, 0, 0.2);
-                        transition: background 0.2s ease;
-                    }
-                    .caps-locked .caps-indicator {
-                        background: #00E5FF;
-                        box-shadow: 0 0 5px rgba(0, 229, 255, 0.5);
-                    }
-
+                    .osk-key:active { background: #4a4d51 !important; transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,0.4); }
+                    .osk-key .sub-char { position: absolute; top: 5px; right: 8px; font-size: 11px; color: rgba(255,255,255,0.3); font-weight: normal; }
+                    .caps-indicator { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 8px; height: 8px; border-radius: 50%; background: #FFFFFF; border: 1px solid rgba(0, 0, 0, 0.2); transition: background 0.2s ease; }
+                    .caps-locked .caps-indicator { background: #00E5FF; box-shadow: 0 0 5px rgba(0, 229, 255, 0.5); }
                     .osk-spacer { flex: 0.6; pointer-events: none; }
                     .osk-key.shift-active { background: #00E5FF !important; color: #000 !important; border-color: #00E5FF; }
                     .osk-key.wide { flex: 1.5; background: #45494e; font-size: 16px; }
@@ -184,12 +148,10 @@
                 if (!target) return;
                 target.focus();
                 const start = target.selectionStart, end = target.selectionEnd;
-
                 if (type === 'insert') {
                     const newVal = target.value.slice(0, start) + val + target.value.slice(end);
                     this.setNativeValue(target, newVal);
                     target.setSelectionRange(start + val.length, start + val.length);
-
                     if (this.state.capsState === 1 && !this.state.isSymbols) {
                         this.state.capsState = 0;
                         this.updateKeyLabels();
@@ -212,24 +174,20 @@
             updateKeyLabels() {
                 const isShifted = this.state.capsState > 0;
                 const currentSet = this.state.isSymbols ? this.LAYOUTS.symbols : this.LAYOUTS.letters;
-
                 const capsBtn = document.getElementById('osk-caps-toggle');
                 const modeBtn = document.getElementById('osk-mode-toggle');
                 if (modeBtn) modeBtn.textContent = this.state.isSymbols ? 'ABC' : '?123';
-
                 if (capsBtn) {
                     capsBtn.classList.remove('shift-active', 'caps-locked');
                     if (this.state.capsState === 1) capsBtn.classList.add('shift-active');
                     else if (this.state.capsState === 2) capsBtn.classList.add('caps-locked');
                     capsBtn.style.visibility = this.state.isSymbols ? 'hidden' : 'visible';
                 }
-
                 for (let r = 0; r < 4; r++) {
                     const rowChars = currentSet[r];
                     for (let c = 0; c < rowChars.length; c++) {
                         let char = rowChars[c];
                         const btn = this.state.keyButtonMap[r][c];
-
                         if (r === 0 && !this.state.isSymbols && this.NUM_SYMBOLS[char]) {
                             const sym = this.NUM_SYMBOLS[char];
                             const main = isShifted ? sym : char;
@@ -266,18 +224,14 @@
                 this.container = document.createElement('div');
                 this.container.id = 'osk-main-container';
                 this.container.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
-
                 const layouts = this.state.isSymbols ? this.LAYOUTS.symbols : this.LAYOUTS.letters;
-
                 layouts.forEach((rowChars, r) => {
                     const rowDiv = document.createElement('div');
                     rowDiv.className = 'osk-row';
                     this.state.keyButtonMap[r] = [];
-
                     if (r === 2) {
                         const s1 = document.createElement('div'); s1.className = 'osk-spacer'; rowDiv.appendChild(s1);
                     }
-
                     if (r === 3) {
                         const caps = document.createElement('button');
                         caps.className = 'osk-key wide';
@@ -306,7 +260,6 @@
                         };
                         rowDiv.appendChild(caps);
                     }
-
                     rowChars.forEach((char, c) => {
                         const btn = this.createKey(char, (e) => {
                             const val = e.target.childNodes[0].textContent || e.target.textContent;
@@ -315,11 +268,9 @@
                         this.state.keyButtonMap[r][c] = btn;
                         rowDiv.appendChild(btn);
                     });
-
                     if (r === 2) {
                         const s2 = document.createElement('div'); s2.className = 'osk-spacer'; rowDiv.appendChild(s2);
                     }
-
                     if (r === 3) {
                         const bs = this.createKey('⌫', null, 'wide');
                         bs.onmousedown = (e) => { e.preventDefault(); this.startSmartBackspace(); };
@@ -337,13 +288,11 @@
                     this.updateKeyLabels();
                 }, 'wide');
                 sym.id = 'osk-mode-toggle';
-
                 bot.appendChild(sym);
                 bot.appendChild(this.createKey(',', () => this.handleAction('insert', ','), 'punctuation'));
                 bot.appendChild(this.createKey(' ', () => this.handleAction('insert', ' '), 'space'));
                 bot.appendChild(this.createKey('.', () => this.handleAction('insert', '.'), 'punctuation'));
                 bot.appendChild(this.createKey('Enter', () => this.handleAction('enter'), 'enter'));
-
                 this.container.appendChild(bot);
                 document.documentElement.appendChild(this.container);
             },
@@ -374,7 +323,14 @@
         }
     };
 
-    const App = { start() { Modules.disableRightClick.init(); Modules.onScreenKeyboard.init(); } };
+    const App = { 
+        start() { 
+            Modules.forceFullscreen.init(); 
+            Modules.disableRightClick.init(); 
+            Modules.onScreenKeyboard.init(); 
+        } 
+    };
+
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => App.start());
     else App.start();
 })();
