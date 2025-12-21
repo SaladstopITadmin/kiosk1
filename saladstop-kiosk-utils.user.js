@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         kiosk-utils
+// @name         saladstop-kiosk-utils
 // @version      7.0
 // @description  Kiosk utilities with switchable layouts, auto-fullscreen on tap, and no right-click.
 // @match        *://*/*
