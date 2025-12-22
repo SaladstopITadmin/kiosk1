@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         saladstop-kiosk-utils
-// @version      7.2
-// @description  Kiosk utilities: Fixes multiple instances and React Enter key issues.
+// @version      7.3
+// @description  Kiosk utilities: Singleton fix and Hard-Submit Enter logic.
 // @match        *://*order.atlas.kitchen*/*
 // @grant        none
 // ==/UserScript==
@@ -9,20 +9,20 @@
 (function() {
     'use strict';
 
-    // PREVENTION: Don't run if an instance already exists in this window
+    // 1. SINGLETON PROTECTION: Prevent multiple keyboards
     if (window.oskInitialized) return;
     window.oskInitialized = true;
 
     const Modules = {
         forceFullscreen: {
             init() {
-                const triggerFullscreen = () => {
+                const trigger = () => {
                     if (!document.fullscreenElement) {
                         document.documentElement.requestFullscreen().catch(() => {});
                     }
                 };
-                document.addEventListener('click', triggerFullscreen);
-                document.addEventListener('touchstart', triggerFullscreen, { passive: true });
+                document.addEventListener('click', trigger);
+                document.addEventListener('touchstart', trigger, { passive: true });
             }
         },
 
@@ -36,163 +36,146 @@
         },
 
         onScreenKeyboard: {
-            currentStyle: 'modern',
-            STYLE_CONFIGS: {
-                modern: { containerGap: '18px', keyGap: '18px', padding: '25px 35px', radius: '20px', keyHeight: '65px', fontSize: '24px' }
-            },
             state: {
                 lastActiveInput: null,
-                isSymbols: false,
                 capsState: 1,
-                keyButtonMap: [],
-                capsTimer: null,
-                backspaceInterval: null,
-                backspaceTimeout: null
-            },
-            NUM_SYMBOLS: { "1":"!", "2":"@", "3":"#", "4":"$", "5":"%", "6":"^", "7":"&", "8":"*", "9":"(", "0":")" },
-            LAYOUTS: {
-                letters: [
-                    ["1","2","3","4","5","6","7","8","9","0"],
-                    ["Q","W","E","R","T","Y","U","I","O","P"],
-                    ["A","S","D","F","G","H","J","K","L"],
-                    ["Z","X","C","V","B","N","M"]
-                ],
-                symbols: [
-                    ["1","2","3","4","5","6","7","8","9","0"],
-                    ["@","#","$","_","&","-","+","(",")","/"],
-                    ["*","\"","'",":",";","!","?","\\","|"],
-                    ["<",">","=","{","}","[","]"]
-                ]
+                keyButtonMap: []
             },
 
             init() {
-                // Ensure no duplicate DOM elements exist
                 const existing = document.getElementById('osk-main-container');
                 if (existing) existing.remove();
 
                 this.injectStyles();
                 this.buildDOM();
                 this.attachEvents();
-                this.updateKeyLabels();
             },
 
             injectStyles() {
-                const conf = this.STYLE_CONFIGS[this.currentStyle];
                 const style = document.createElement('style');
-                style.id = 'osk-styles';
                 style.textContent = `
                     #osk-main-container {
                         position: fixed; bottom: 0; left: 0; width: 100%;
-                        padding: ${conf.padding}; padding-bottom: calc(15px + env(safe-area-inset-bottom, 0px));
+                        padding: 20px; padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
                         transform: translateY(100%); background: #121212; box-sizing: border-box;
-                        z-index: 9999999; display: flex; flex-direction: column; gap: ${conf.containerGap};
-                        box-shadow: 0 -10px 50px rgba(0,0,0,0.8); font-family: sans-serif;
-                        transition: transform 0.2s ease-out; visibility: hidden; touch-action: none;
+                        z-index: 2147483647; display: flex; flex-direction: column; gap: 12px;
+                        box-shadow: 0 -10px 50px rgba(0,0,0,0.8); font-family: 'Segoe UI', Roboto, sans-serif;
+                        transition: transform 0.2s cubic-bezier(0, 0, 0.2, 1); visibility: hidden;
                     }
                     #osk-main-container.show { transform: translateY(0); visibility: visible; }
-                    .osk-row { display: flex; gap: ${conf.keyGap}; width: 100%; justify-content: center; height: ${conf.keyHeight}; }
+                    .osk-row { display: flex; gap: 10px; width: 100%; justify-content: center; height: 60px; }
                     .osk-key {
-                        background: #333639; color: #fff; border: 1px solid #444; border-radius: ${conf.radius};
-                        flex: 1; font-size: ${conf.fontSize}; font-weight: 500; display: flex;
-                        align-items: center; justify-content: center; position: relative; user-select: none;
+                        background: #333639; color: #fff; border: 1px solid #444; border-radius: 12px;
+                        flex: 1; font-size: 22px; font-weight: 600; display: flex;
+                        align-items: center; justify-content: center; user-select: none;
                     }
-                    .osk-key:active { background: #4a4d51 !important; transform: translateY(2px); }
-                    .osk-key.shift-active { background: #00E5FF !important; color: #000 !important; }
+                    .osk-key:active { background: #00E5FF !important; color: #000; transform: translateY(2px); }
                     .osk-key.wide { flex: 1.5; background: #45494e; }
-                    .osk-key.space { flex: 6; background: #45494e; }
-                    .osk-key.enter { background: #00E5FF; color: #000; flex: 2.5; }
-                    .sub-char { position: absolute; top: 5px; right: 8px; font-size: 11px; opacity: 0.4; }
+                    .osk-key.space { flex: 5; background: #45494e; }
+                    .osk-key.enter { background: #00E5FF; color: #000; flex: 2; }
                 `;
                 document.head.appendChild(style);
             },
 
             setNativeValue(element, value) {
-                const valueSetter = Object.getOwnPropertyDescriptor(element, 'value')?.set || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value')?.set;
+                const valueSetter = Object.getOwnPropertyDescriptor(element, 'value')?.set || 
+                                   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value')?.set;
                 valueSetter?.call(element, value);
                 element.dispatchEvent(new Event('input', { bubbles: true }));
+                element.dispatchEvent(new Event('change', { bubbles: true }));
             },
 
-            handleAction(type, val) {
-                const target = this.state.lastActiveInput;
-                if (!target) return;
-                
-                if (type === 'insert') {
-                    const start = target.selectionStart;
-                    const newVal = target.value.slice(0, start) + val + target.value.slice(target.selectionEnd);
-                    this.setNativeValue(target, newVal);
-                    target.setSelectionRange(start + val.length, start + val.length);
-                } else if (type === 'backspace') {
-                    const start = target.selectionStart;
-                    if (start > 0) {
-                        const newVal = target.value.slice(0, start - 1) + target.value.slice(target.selectionEnd);
-                        this.setNativeValue(target, newVal);
-                        target.setSelectionRange(start - 1, start - 1);
+            handleEnter(target) {
+                // A. Dispatch Keyboard Events (Standard)
+                const opts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+                target.dispatchEvent(new KeyboardEvent('keydown', opts));
+                target.dispatchEvent(new KeyboardEvent('keypress', opts));
+
+                // B. Force Form Submission
+                if (target.form) {
+                    const submitBtn = target.form.querySelector('button[type="submit"]') || 
+                                     target.form.querySelector('input[type="submit"]');
+                    if (submitBtn) {
+                        submitBtn.click();
+                    } else if (typeof target.form.requestSubmit === 'function') {
+                        target.form.requestSubmit();
+                    } else {
+                        target.form.submit();
                     }
-                } else if (type === 'enter') {
-                    // FORCE ENTER: Dispatch event with all possible identifiers
-                    const opts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
-                    target.dispatchEvent(new KeyboardEvent('keydown', opts));
-                    target.dispatchEvent(new KeyboardEvent('keypress', opts));
-                    
-                    // Specific fix for Atlas/React forms:
-                    if (target.form) {
-                        target.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-                    }
-                    
-                    target.blur(); // Triggers "Search" in many kiosk apps
-                    this.container.classList.remove('show');
                 }
-            },
 
-            updateKeyLabels() {
-                const isShifted = this.state.capsState > 0;
-                const currentSet = this.state.isSymbols ? this.LAYOUTS.symbols : this.LAYOUTS.letters;
-                this.state.keyButtonMap.forEach((row, r) => {
-                    row.forEach((btn, c) => {
-                        let char = currentSet[r][c];
-                        if (!this.state.isSymbols) char = isShifted ? char.toUpperCase() : char.toLowerCase();
-                        btn.textContent = char;
-                    });
+                // C. Atlas-Specific Fix: Look for any "Search" or "Apply" buttons nearby
+                const buttons = document.querySelectorAll('button');
+                buttons.forEach(btn => {
+                    const txt = btn.innerText.toLowerCase();
+                    if (txt.includes('search') || txt.includes('apply') || txt.includes('find')) {
+                        btn.click();
+                    }
                 });
+
+                target.blur();
+                this.container.classList.remove('show');
             },
 
             buildDOM() {
                 this.container = document.createElement('div');
                 this.container.id = 'osk-main-container';
                 
-                this.LAYOUTS.letters.forEach((rowChars, r) => {
+                const rows = [
+                    ["1","2","3","4","5","6","7","8","9","0"],
+                    ["Q","W","E","R","T","Y","U","I","O","P"],
+                    ["A","S","D","F","G","H","J","K","L"],
+                    ["Z","X","C","V","B","N","M"]
+                ];
+
+                rows.forEach(rowChars => {
                     const rowDiv = document.createElement('div');
                     rowDiv.className = 'osk-row';
-                    this.state.keyButtonMap[r] = [];
-                    
-                    rowChars.forEach((char, c) => {
+                    rowChars.forEach(char => {
                         const btn = document.createElement('button');
                         btn.className = 'osk-key';
-                        btn.onmousedown = (e) => { e.preventDefault(); this.handleAction('insert', btn.textContent); };
-                        this.state.keyButtonMap[r][c] = btn;
+                        btn.textContent = char;
+                        btn.onmousedown = (e) => { 
+                            e.preventDefault(); 
+                            const val = this.state.capsState ? btn.textContent.toUpperCase() : btn.textContent.toLowerCase();
+                            const start = this.state.lastActiveInput.selectionStart;
+                            const currentVal = this.state.lastActiveInput.value;
+                            this.setNativeValue(this.state.lastActiveInput, currentVal.slice(0, start) + val + currentVal.slice(this.state.lastActiveInput.selectionEnd));
+                            this.state.lastActiveInput.setSelectionRange(start + 1, start + 1);
+                        };
                         rowDiv.appendChild(btn);
                     });
                     this.container.appendChild(rowDiv);
                 });
 
-                // Bottom Controls Row
                 const bot = document.createElement('div');
                 bot.className = 'osk-row';
                 
                 const bs = document.createElement('button');
                 bs.className = 'osk-key wide';
                 bs.textContent = '⌫';
-                bs.onmousedown = (e) => { e.preventDefault(); this.handleAction('backspace'); };
-                
+                bs.onmousedown = (e) => {
+                    e.preventDefault();
+                    const start = this.state.lastActiveInput.selectionStart;
+                    if (start > 0) {
+                        const val = this.state.lastActiveInput.value;
+                        this.setNativeValue(this.state.lastActiveInput, val.slice(0, start - 1) + val.slice(this.state.lastActiveInput.selectionEnd));
+                        this.state.lastActiveInput.setSelectionRange(start - 1, start - 1);
+                    }
+                };
+
                 const space = document.createElement('button');
                 space.className = 'osk-key space';
                 space.textContent = 'SPACE';
-                space.onmousedown = (e) => { e.preventDefault(); this.handleAction('insert', ' '); };
+                space.onmousedown = (e) => { e.preventDefault(); this.setNativeValue(this.state.lastActiveInput, this.state.lastActiveInput.value + ' '); };
 
                 const ent = document.createElement('button');
                 ent.className = 'osk-key enter';
                 ent.textContent = 'ENTER';
-                ent.onmousedown = (e) => { e.preventDefault(); this.handleAction('enter'); };
+                ent.onmousedown = (e) => { 
+                    e.preventDefault(); 
+                    this.handleEnter(this.state.lastActiveInput); 
+                };
 
                 bot.append(bs, space, ent);
                 this.container.appendChild(bot);
