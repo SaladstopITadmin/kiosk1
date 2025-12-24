@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         saladstop-kiosk-utils
-// @version      7.6
+// @version      7.7
 // @description  Kiosk utilities: React-state persistent input and click-to-submit.
 // @match        *://*order.atlas.kitchen*/*
 // @grant        none
