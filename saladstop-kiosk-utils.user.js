@@ -4,8 +4,8 @@
 // @description  Kiosk utilities: React-state persistent input and click-to-submit.
 // @match        *://*order.atlas.kitchen*/*
 // @grant        none
-// @downloadURL https://gist.github.com/semicowman/bbbd71e36c86af73264708e9f23a7164
-// @updateURL   https://gist.github.com/semicowman/bbbd71e36c86af73264708e9f23a7164
+// @downloadURL https://gist.github.com/semicowman/bbbd71e36c86af73264708e9f23a7164/raw
+// @updateURL   https://gist.github.com/semicowman/bbbd71e36c86af73264708e9f23a7164/raw
 // ==/UserScript==
 
 (function() {
