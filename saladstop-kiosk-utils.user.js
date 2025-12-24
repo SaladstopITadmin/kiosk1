@@ -184,3 +184,4 @@
     Modules.disableRightClick.init();
     Modules.onScreenKeyboard.init();
 })();
+// Test update
