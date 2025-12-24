@@ -4,8 +4,8 @@
 // @description  Kiosk utilities: React-state persistent input and click-to-submit.
 // @match        *://*order.atlas.kitchen*/*
 // @grant        none
-// @downloadURL https://gist.github.com/SlimRunner/aacc9cea998a3a8da31eae9d487412d7/raw/dgc-art-tools.user.js
-// @updateURL   https://gist.github
+// @downloadURL https://gist.github.com/semicowman/bbbd71e36c86af73264708e9f23a7164
+// @updateURL   https://gist.github.com/semicowman/bbbd71e36c86af73264708e9f23a7164
 // ==/UserScript==
 
 (function() {
